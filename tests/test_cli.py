@@ -1,11 +1,62 @@
 """Unit tests for cli.py helper functions used by Claude Code hooks."""
 
+import io
 import json
 import sys
+import types
 
 import pytest
 
 import cli
+
+
+@pytest.mark.parametrize("encoding", ["cp1252", "utf-8"])
+def test_status_preserves_output_encoding(monkeypatch, tmp_path, encoding):
+    raw = io.BytesIO()
+    stdout = io.TextIOWrapper(raw, encoding=encoding, errors="strict")
+    monkeypatch.setattr(sys, "argv", ["mengram", "status"])
+    monkeypatch.setattr(sys, "stdout", stdout)
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG", tmp_path / "no-config.yaml")
+    monkeypatch.setattr(cli, "_last_session_receipt", lambda _: None)
+    monkeypatch.setattr(cli, "_load_cloud_api_key", lambda: None)
+
+    cli.main()
+
+    stdout.flush()
+    output = raw.getvalue().decode(encoding)
+    assert stdout.encoding == encoding
+    assert "Configured: no" in output
+    assert ("🧠" if encoding == "utf-8" else r"\U0001f9e0") + " Mengram Status" in output
+    if encoding == "utf-8":
+        assert stdout.errors == "strict"
+
+
+def test_cloud_server_banner_on_legacy_stderr(monkeypatch):
+    raw = io.BytesIO()
+    stderr = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+    stdout = io.StringIO()
+    monkeypatch.setattr(sys, "argv", ["mengram", "server", "--cloud"])
+    monkeypatch.setattr(sys, "stderr", stderr)
+    monkeypatch.setattr(sys, "stdout", stdout)
+    monkeypatch.setattr(cli, "_local_dir", lambda _: None)
+    monkeypatch.setattr(cli, "_load_cloud_api_key", lambda: "test-key")
+    monkeypatch.setattr(cli, "_load_cloud_base_url", lambda: "https://example.invalid")
+    started = []
+
+    async def fake_main():
+        started.append(True)
+
+    module = types.ModuleType("api.cloud_mcp_server")
+    module.main = fake_main
+    monkeypatch.setitem(sys.modules, "api.cloud_mcp_server", module)
+
+    cli.main()
+
+    stderr.flush()
+    assert started == [True]
+    assert stderr.encoding == "cp1252"
+    assert "Starting Mengram Cloud MCP server" in raw.getvalue().decode("cp1252")
+    assert stdout.getvalue() == ""
 
 
 def test_load_cloud_base_url_from_env(monkeypatch, tmp_path):
