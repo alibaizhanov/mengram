@@ -13,6 +13,7 @@ Usage:
 import os
 import re
 import sys
+import io
 import json
 import shlex
 import yaml
@@ -3428,6 +3429,15 @@ def cmd_web(args):
 
 
 def main():
+    # Keep the console's encoding; escape characters it cannot represent.
+    # Do not override the caller's non-strict policy or an in-memory stream.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper) and stream.errors == "strict":
+            try:
+                "🧠".encode(stream.encoding)
+            except UnicodeEncodeError:
+                stream.reconfigure(errors="backslashreplace")
+
     parser = argparse.ArgumentParser(
         prog="mengram",
         description="🧠 Mengram — AI memory layer for apps",
